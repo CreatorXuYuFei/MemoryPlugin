@@ -109,6 +109,17 @@
 
 ***
 
+## 项目依赖
+
+| 依赖项名称                           | 版本             | 核心作用                                                                  | 开源仓库                                                                                   |
+| ------------------------------- | -------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| NewLife.XCode                   | 11.27.2026.601 | 高性能.NET ORM 框架，提供数据库连接池管理、SQL 参数化防注入、实体映射、一级 / 二级缓存、分表分库、自动建模、数据库自动迁移 | [NewLife.XCode](https://github.com/NewLifeX/NewLife.XCode)                             |
+| Enterprise.Configuration        | 2.1.1          | 自研企业级配置管理组件，提供多配置源优先级管理、热更新监听、强类型配置绑定、配置校验                            | [Enterprise.Configuration](https://github.com/CreatorXuYuFei/Enterprise.Configuration) |
+| CoreLogger                      | 2.1.0          | 自研高性能结构化日志组件，支持异步分片写入、多目标输出、链路追踪，完整记录 API 请求与数据库执行细节                  | [CoreLogger](https://github.com/CreatorXuYuFei/CoreLogger)                             |
+| [ASP.NET](https://ASP.NET) Core | .NET 8 LTS     | 跨平台 Web 宿主框架，提供 HTTP 请求处理、路由、依赖注入、中间件能力                               | [ASP.NET Core](https://github.com/dotnet/aspnetcore)                                   |
+| Swashbuckle.AspNetCore          | 6.5.0          | 集成 Swagger/OpenAPI 3.0 标准文档，提供在线调试能力                                  | [Swashbuckle.AspNetCore](https://github.com/domaindrivendev/Swashbuckle.AspNetCore)    |
+| Docker                          | 最新版            | 容器化部署支持，提供标准 Dockerfile、docker-compose.yml 配置                         | [Docker](https://github.com/docker)                                                    |
+
 ## 架构设计
 
 > 高内聚低耦合分层架构，适配从单机构建到分布式集群扩展
