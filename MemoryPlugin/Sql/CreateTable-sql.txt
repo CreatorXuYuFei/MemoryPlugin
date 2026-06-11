@@ -1,0 +1,76 @@
+﻿-- 元记忆总表
+CREATE TABLE memory_meta(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    session_id VARCHAR(64) NOT NULL,
+    task_id VARCHAR(64) NULL,
+    category TINYINT NOT NULL,
+    score INT NOT NULL DEFAULT 5,
+    visit_count INT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT NOW(),
+    last_visit_time DATETIME DEFAULT NOW(),
+    status TINYINT DEFAULT 0,
+    tags VARCHAR(512) DEFAULT '',
+    vector_index_id VARCHAR(128) NULL,
+    INDEX idx_uid_sid(user_id,session_id)
+);
+
+-- 常规长期业务记忆
+CREATE TABLE long_term_biz_memory(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    meta_id BIGINT NOT NULL,
+    sub_type TINYINT NOT NULL,
+    source_raw_text TEXT,
+    summary VARCHAR(2000),
+    chunk_content TEXT,
+    entity_json TEXT,
+    FOREIGN KEY(meta_id) REFERENCES memory_meta(id)
+);
+
+-- 反思记忆独立表
+CREATE TABLE reflection_memory(
+    ref_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    meta_id BIGINT NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    session_id VARCHAR(64) NOT NULL,
+    task_id VARCHAR(64) NULL,
+    trigger_type TINYINT NOT NULL,
+    context_summary TEXT,
+    success_exp TEXT,
+    problem_reason TEXT,
+    optimize_plan TEXT,
+    tags VARCHAR(512),
+    reuse_status TINYINT DEFAULT 0,
+    update_time DATETIME DEFAULT NOW(),
+    INDEX idx_uid(user_id),
+    FOREIGN KEY(meta_id) REFERENCES memory_meta(id)
+);
+
+-- 程序记忆表
+CREATE TABLE procedure_memory(
+    proc_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    meta_id BIGINT NOT NULL,
+    proc_name VARCHAR(500) COMMENT '流程名称',
+    step_content TEXT COMMENT '分步内容',
+    scene_tag VARCHAR(512) COMMENT '场景标签',
+    used_count INT DEFAULT 0 COMMENT '调用次数',
+    INDEX idx_tag(scene_tag),
+    FOREIGN KEY(meta_id) REFERENCES memory_meta(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 实体三元组表（轻量化图谱）
+CREATE TABLE entity_triple(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    head VARCHAR(255) COMMENT '主体',
+    relation VARCHAR(128) COMMENT '关系',
+    tail VARCHAR(255) COMMENT '客体',
+    create_time DATETIME DEFAULT NOW(),
+    INDEX idx_head(head),
+    INDEX idx_tail(tail)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE memory_meta ADD EventTime DATETIME NOT NULL DEFAULT NOW() AFTER last_visit_time;
+ALTER TABLE memory_meta ADD StoreTime DATETIME NOT NULL DEFAULT NOW() AFTER EventTime;
+-- 给元记忆增加全局标记
+ALTER TABLE memory_meta ADD IsGlobal TINYINT NOT NULL DEFAULT 0 COMMENT '0私有 1全局共享';
