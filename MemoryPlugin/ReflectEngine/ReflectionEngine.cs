@@ -36,9 +36,10 @@ namespace MemoryPlugin.ReflectEngine
                             ";
             //3.调用LLM
             var llmResp = await _llm.ChatAsync(prompt);
-            //4.解析结构化字段
+            //4.解析结构化字段（修复：去掉 .Result 同步阻塞，改为 await）
             var splitArr = llmResp.Split("\n");
-            var summary =  _encoder.EncodeAsync(rawCtx).Result.summary;
+            var encodeRes = await _encoder.EncodeAsync(rawCtx);
+            var summary = encodeRes.summary;
             var reflect = new ReflectionMemory
             {
                 UserId = userId,

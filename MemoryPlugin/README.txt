@@ -67,12 +67,20 @@ services.AddSingleton<IReflectionEngine, ReflectionEngine>();
 
 #region Rerank注册
 services.AddSingleton<IRerank, MockRerankImpl>();
-//Encoder注入Mysql
+
+//模型路由（二选一）：
+//  1) 本地离线兜底：直接注册 LocalEmbeddingClient / MockLlmClient
+//  2) 真实模型开关：配置 MemoryConfig.UseRealLlm / UseRealEmbedding 并填 Endpoint/Model/ApiKey，
+//     用 LlmRouter / EmbeddingRouter 包装，未配置或调用异常自动回退本地（装配示例见 MemoryPlugin.Demo/Program.cs）
+services.AddSingleton<IEmbeddingClient, LocalEmbeddingClient>();
+
+//Encoder注入（llm + mysql + embedding）
 services.AddSingleton<IMemoryEncoder, MemoryEncoderImpl>(sp=>
 {
     var llm=sp.GetRequiredService<ILLMClient>();
     var mysql=sp.GetRequiredService<IMysqlStorage>();
-    return new MemoryEncoderImpl(llm,mysql);
+    var embedding=sp.GetRequiredService<IEmbeddingClient>();
+    return new MemoryEncoderImpl(llm,mysql,embedding);
 });
 #endregion
 
@@ -90,8 +98,10 @@ services.AddHostedService<MemoryMaintainerJob>();
 services.AddSingleton<IMemoryMaintainer, MemoryMaintainerJob>();
 #endregion
 
-#region 8.程序记忆
+#region 8.程序记忆(SOP)
 services.AddSingleton<IProcedureMemory, ProcedureMemoryImpl>();
+// 对外API：await plugin.SaveProcedureAsync(userId, "野外机械狗巡检标准流程", "1.划定分段测绘区域；2.逐段采集地形…", "机械狗_巡检");
+// GetMergeContextAsync 会按 query 召回匹配 SOP，以【标准操作流程·名】system 块注入上下文。
 #endregion
 
 //=======================Demo业务测试=======================

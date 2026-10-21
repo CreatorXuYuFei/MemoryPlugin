@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Options;
 using MemoryPlugin.Core.Entities;
+using MemoryPlugin.Core.Enums;
 using MemoryPlugin.Core.Interface;
 using MemoryPlugin.Core.Options;
 using static MemoryPlugin.Storage.Base;
@@ -28,51 +29,59 @@ namespace MemoryPlugin.Implement
             bizTopK = bizTopK == 0 ? _opt.BizRetrieveTopK : bizTopK;
             reflectTopK = reflectTopK == 0 ? _opt.ReflectRetrieveTopK : reflectTopK;
 
-            // ========== 【实体关联扩展关键词】 ==========
-            // 1. 根据原始查询检索实体三元组
+            // ========== 实体关联扩展关键词（修复：原查出 tripleList 后丢弃，未并入查询） ==========
+            var extendWords = new HashSet<string> { query };
             var tripleList = await _mysql.QueryTripleAsync(userId, query);
-            // 2. 提取所有关联实体，拼接扩展检索词
-            var extendWords = new List<string> { query };
-            string extendQuery = string.Join(" ", extendWords.Distinct());
+            foreach (var t in tripleList)
+            {
+                if (!string.IsNullOrWhiteSpace(t.Head)) extendWords.Add(t.Head);
+                if (!string.IsNullOrWhiteSpace(t.Tail)) extendWords.Add(t.Tail);
+            }
+            string extendQuery = string.Join(" ", extendWords);
 
-            List<LongTermBizMemory> bizResult = [];
-            List<ReflectionMemory> reflectResult = [];
+            // ===== 基础召回：按用户隔离的关键词/SQL 召回（reflect 已在存储层并入 IsGlobal 全局） =====
+            var bizResult = await _mysql.SearchBizBySql(userId, extendQuery, bizTopK);
+            var reflectResult = await _mysql.SearchReflectBySql(userId, extendQuery, reflectTopK);
 
-            //分支1：启用向量模式：语义+精确双召回
+            // ===== 向量召回仅作补充（开启时），结果必须按用户隔离过滤，避免跨用户泄漏 =====
             if (_opt.IsEnableVectorStorage)
             {
                 var encodeRes = await _encoder.EncodeAsync(extendQuery);
                 var vec = encodeRes.embedding;
 
-                //向量检索拿到metaId列表
                 var vecBizMetaIds = await _vector.SearchVectorAsync(vec, bizTopK);
                 var vecRefMetaIds = await _vector.SearchVectorAsync(vec, reflectTopK);
 
-                //精确标签召回补充
-                var tagBiz = await _mysql.QueryBizByTag(userId, extendQuery);
-                var tagRef = await _mysql.QueryReflectByTag(userId, extendQuery);
+                var vecBiz = (await _mysql.GetBizByMetaIds(vecBizMetaIds))
+                    .Where(b => b.Meta != null && b.Meta.UserId == userId)
+                    .ToList();
+                var vecRef = (await _mysql.GetReflectByMetaIds(vecRefMetaIds))
+                    .Where(r => r.Meta != null && (r.Meta.UserId == userId || r.Meta.IsGlobal == 1))
+                    .ToList();
 
-                //合并去重
-                bizResult = tagBiz.UnionBy(await _mysql.GetBizByMetaIds(vecBizMetaIds), m => m.Id).Take(bizTopK).ToList();
-                reflectResult = tagRef.UnionBy(await _mysql.GetReflectByMetaIds(vecRefMetaIds), r => r.RefId).Take(reflectTopK).ToList();
-            }
-            //分支2：纯SQL轻量化：标签+摘要模糊查询，无向量
-            else
-            {
-                bizResult = await _mysql.SearchBizBySql(userId, extendQuery, bizTopK);
-                reflectResult = await _mysql.SearchReflectBySql(userId, extendQuery, reflectTopK);
+                bizResult = bizResult.UnionBy(vecBiz, m => m.Id).Take(bizTopK).ToList();
+                reflectResult = reflectResult.UnionBy(vecRef, r => r.RefId).Take(reflectTopK).ToList();
             }
 
-            //Rerank重排，先捞2倍数据，重排再裁剪TOP
+            // ===== 始终并入全局共享反思（IsGlobal=1），不依赖向量命中 =====
+            var globalRef = await _mysql.SearchReflectBySql("GLOBAL", extendQuery, reflectTopK);
+            reflectResult = reflectResult.UnionBy(globalRef, r => r.RefId).Take(reflectTopK).ToList();
+
+            // ===== Rerank 重排 =====
             (bizResult, reflectResult) = await _rerank.RerankAsync(extendQuery, bizResult, reflectResult, bizTopK, reflectTopK);
 
-            //简易时间衰减排序：近期+高分数优先
+            // 时间衰减+分数排序：近期、高分优先
             bizResult = bizResult.OrderByDescending(x => x.Meta.LastVisitTime).ThenByDescending(x => x.Meta.Score).ToList();
-            reflectResult = reflectResult.OrderByDescending(x => x.Meta.LastVisitTime).ThenByDescending(x => x.Meta.Score).ToList();
+            reflectResult = reflectResult.OrderByDescending(x => x.Meta.IsGlobal == 1 ? 1 : 0)
+                .ThenByDescending(x => x.Meta.LastVisitTime).ThenByDescending(x => x.Meta.Score).ToList();
 
-            //追加全局共享记忆
-            var globalRef = await _mysql.SearchReflectBySql("GLOBAL", extendQuery, reflectTopK);
-            reflectResult = reflectResult.Union(globalRef).Take(reflectTopK).ToList();
+            // ===== 统一用户隔离：私有记忆仅限本人，全局记忆所有人可见 =====
+            bizResult = bizResult.Where(b => b.Meta != null && b.Meta.UserId == userId).ToList();
+            reflectResult = reflectResult.Where(r => r.Meta != null && (r.Meta.UserId == userId || r.Meta.IsGlobal == 1)).ToList();
+
+            // 召回命中后回写访问次数与最近访问时间，供遗忘算法使用
+            foreach (var b in bizResult) await _mysql.UpdateMetaScore(b.MetaId, 0, 1);
+            foreach (var r in reflectResult) await _mysql.UpdateMetaScore(r.MetaId, 0, 1);
 
             return (bizResult, reflectResult);
         }

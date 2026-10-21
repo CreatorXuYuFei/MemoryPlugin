@@ -29,12 +29,7 @@ namespace MemoryPlugin.Implement
 
         public async Task<List<ProcedureMemory>> SearchProc(string userId, string query, int topK)
         {
-            if (_opt.IsEnableVectorStorage)
-            {
-                var (_, _, _, embedding) = await _encoder.EncodeAsync(query);
-                var ids = await _vector.SearchVectorAsync(embedding, topK);
-                return await _mysql.GetProcByMetaIds(ids);
-            }
+            // 基础走 SQL/标签召回；向量作为生产环境补充（本地离线以 SQL 为准）
             return await _mysql.SearchProcBySql(userId, query, topK);
         }
 
